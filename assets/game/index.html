@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#050816">
+<title>Time Line</title>
+<meta name="claude:search" content="Time Line is a minimalist puzzle game about light and time. Swipe a glowing diamond along neon lines to paint every line with light: glass breaks after one stroke, double lines need two passes, arrows point one way, portals warp the light, ice keeps it sliding, embers ignite lines, switches flip gates and red shadows patrol. Eight worlds, 80 levels, rewind and hints, in a dark navy look similar to Linelight or Hook.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="c" aria-hidden="true"></canvas>
+
+<main id="app">
+  <!-- Title -->
+  <section id="title" class="screen active">
+    <div class="top-row">
+      <button class="icon-btn" data-action="shop" aria-label="Shop"><svg viewBox="0 0 24 24"><path d="M5 8h14l-1.2 12H6.2z"/><path d="M9 8V6.5a3 3 0 0 1 6 0V8"/></svg></button>
+      <button class="icon-btn" data-action="settings" aria-label="Settings">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v2.6M12 18.6v2.6M21.2 12h-2.6M5.4 12H2.8M18.5 5.5l-1.8 1.8M7.3 16.7l-1.8 1.8M18.5 18.5l-1.8-1.8M7.3 7.3L5.5 5.5"/></svg>
+      </button>
+    </div>
+    <div class="title-wrap">
+      <h1><span class="t1">TIME</span><span class="t2">LINE</span></h1>
+      <p class="sub">a puzzle of light and time</p>
+    </div>
+    <div class="title-bottom">
+      <button class="primary" data-action="play">Play</button>
+      <button class="ghost shop-btn" data-action="shop"><svg viewBox="0 0 24 24"><path d="M5 8h14l-1.2 12H6.2z"/><path d="M9 8V6.5a3 3 0 0 1 6 0V8"/></svg><span>Shop</span><b class="wallet" data-wallet></b></button>
+      <p class="foot">80 puzzles · 8 worlds</p>
+    </div>
+  </section>
+
+  <!-- Shop -->
+  <section id="shop" class="screen">
+    <header class="top-row">
+      <button class="icon-btn" data-action="back" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <h2>Shop</h2>
+      <span class="wallet big" data-wallet></span>
+    </header>
+    <nav class="tabs" id="shop-tabs">
+      <button data-tab="light" class="on">Light</button>
+      <button data-tab="color">Colour</button>
+      <button data-tab="trail">Trail</button>
+      <button data-tab="theme">Theme</button>
+    </nav>
+    <p class="shop-note" id="shop-note">Earn ✦ crystals with every new ◆ and every first clear.</p>
+    <div class="scroll"><div class="shop-grid" id="shop-grid"></div></div>
+  </section>
+
+  <!-- Worlds -->
+  <section id="worlds" class="screen">
+    <header class="top-row">
+      <button class="icon-btn" data-action="back" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <h2>Worlds</h2>
+      <button class="icon-btn" data-action="settings" aria-label="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v2.6M12 18.6v2.6M21.2 12h-2.6M5.4 12H2.8M18.5 5.5l-1.8 1.8M7.3 16.7l-1.8 1.8M18.5 18.5l-1.8-1.8M7.3 7.3L5.5 5.5"/></svg></button>
+    </header>
+    <div class="scroll" id="world-list"></div>
+  </section>
+
+  <!-- Levels -->
+  <section id="levels" class="screen">
+    <header class="top-row">
+      <button class="icon-btn" data-action="back" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <h2 id="levels-title">Dawn</h2>
+      <span class="stars-total" id="levels-stars"></span>
+    </header>
+    <div class="scroll" id="level-list"></div>
+  </section>
+
+  <!-- Game -->
+  <section id="game" class="screen">
+    <header id="hud">
+      <button class="icon-btn" data-action="back" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <div class="hud-mid">
+        <div class="hud-id" id="hud-id">1-1</div>
+        <div class="hud-name" id="hud-name">First Light</div>
+        <div class="hud-moves" id="hud-moves">Moves 0 · Par 3</div>
+      </div>
+      <div class="clock" id="clock" aria-label="Time">
+        <svg viewBox="0 0 44 44" id="clock-svg"></svg>
+        <span id="clock-t">0</span>
+      </div>
+    </header>
+    <div id="banner"><div class="b-id" id="banner-id"></div><div class="b-name" id="banner-name"></div></div>
+    <div id="tip"></div>
+    <nav id="bar">
+      <button data-action="undo" aria-label="Rewind one step">
+        <svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4v4.6h4.6"/></svg><span>Rewind</span>
+      </button>
+      <button data-action="wait" id="btn-wait" aria-label="Wait one tick">
+        <svg viewBox="0 0 24 24"><path d="M7 3h10M7 21h10M8 3c0 5 8 5 8 9s-8 4-8 9M16 3c0 5-8 5-8 9s8 4 8 9"/></svg><span>Wait</span>
+      </button>
+      <button data-action="hint" aria-label="Hint">
+        <svg viewBox="0 0 24 24"><path d="M12 3l6 9-6 9-6-9z"/><path d="M12 8.5l2.3 3.5-2.3 3.5-2.3-3.5z"/></svg><span>Hint</span>
+      </button>
+      <button data-action="restart" aria-label="Restart">
+        <svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.4-5.7"/><path d="M20 4v4.6h-4.6"/></svg><span>Restart</span>
+      </button>
+    </nav>
+  </section>
+
+  <div id="overlay" class="overlay" aria-live="polite"><div class="card" id="card"></div></div>
+</main>
+
+<script src="engine.js"></script>
+<script src="levels.js"></script>
+<script src="game.js"></script>
+</body>
+</html>
