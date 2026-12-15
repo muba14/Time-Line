@@ -248,6 +248,10 @@
     best.set(key(start), start.t);
     const limit = start.t + 200;
     const maxStates = opts.maxStates || 250000;
+    // optional time budget (ms): give up as "capped" instead of stalling a frame
+    const clock = typeof performance !== 'undefined' ? () => performance.now() : () => Date.now();
+    const deadline = opts.budgetMs ? clock() + opts.budgetMs : Infinity;
+    let ticks = 0;
     for (let t = start.t; t <= limit && best.size < maxStates; t++) {
       const bucket = buckets[t - start.t];
       if (!bucket) continue;
@@ -255,6 +259,7 @@
         if (item.done) return { plan: item.plan, time: item.s.t - start.t };
         const s = item.s;
         if (best.get(key(s)) < s.t) continue;
+        if ((++ticks & 255) === 0 && clock() > deadline) return { capped: true, plan: null };
         const targets = [s.pos].concat(view.adj[s.pos].map(n => n.to));
         for (const target of targets) {
           const r = step(view, s, target);
