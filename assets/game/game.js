@@ -123,19 +123,52 @@
   // ---------------------------------------------------------------- canvas
   const cv = $('#c');
   let ctx = cv.getContext('2d');
-  let W = 0, H = 0, DPR = 1, bgGrad = null;
+  let W = 0, H = 0, DPR = 1;
   const stars = Array.from({ length: 90 }, (_, i) => ({
     x: (Math.sin(i * 91.7) * 0.5 + 0.5), y: (Math.sin(i * 37.3 + 1) * 0.5 + 0.5),
     r: 0.4 + ((i * 7) % 10) / 10 * 1.1, p: i * 1.7,
   }));
 
+  // Layers: #bg (gradient + stars) and #clock (rotated with CSS) are drawn
+  // once; the game canvas on top only holds the board and is cleared each frame.
+  const bgEl = $('#bg'), clockEl = $('#dial');
+  function buildLayers() {
+    bgEl.width = cv.width; bgEl.height = cv.height;
+    bgEl.style.width = W + 'px'; bgEl.style.height = H + 'px';
+    const b = bgEl.getContext('2d');
+    b.setTransform(DPR, 0, 0, DPR, 0, 0);
+    const g = b.createRadialGradient(W / 2, H * 0.42, 0, W / 2, H * 0.42, Math.max(W, H) * 0.85);
+    g.addColorStop(0, C.bg1); g.addColorStop(1, C.bg0);
+    b.fillStyle = g; b.fillRect(0, 0, W, H);
+    b.fillStyle = C.star || '#9fb4ff';
+    stars.forEach((st, i) => {
+      b.globalAlpha = 0.12 + 0.2 * ((i * 37) % 10) / 10;
+      b.beginPath(); b.arc(st.x * W, st.y * H, st.r, 0, Math.PI * 2); b.fill();
+    });
+    b.globalAlpha = 1;
+    const R = Math.min(W, H) * 0.46, size = Math.ceil((R + 4) * 2);
+    clockEl.width = Math.ceil(size * DPR); clockEl.height = Math.ceil(size * DPR);
+    clockEl.style.width = size + 'px'; clockEl.style.height = size + 'px';
+    const c = clockEl.getContext('2d');
+    c.setTransform(DPR, 0, 0, DPR, 0, 0);
+    c.translate(size / 2, size / 2);
+    c.strokeStyle = '#7f95ff';
+    c.globalAlpha = 0.05; c.lineWidth = 1; c.beginPath(); c.arc(0, 0, R, 0, Math.PI * 2); c.stroke();
+    c.globalAlpha = 0.07;
+    for (let k = 0; k < 60; k++) {
+      const a = k / 60 * Math.PI * 2, l = k % 5 === 0 ? 14 : 6;
+      c.lineWidth = k % 5 === 0 ? 1.4 : 1;
+      c.beginPath(); c.moveTo(Math.cos(a) * R, Math.sin(a) * R); c.lineTo(Math.cos(a) * (R - l), Math.sin(a) * (R - l)); c.stroke();
+    }
+  }
+
   function resize() {
-    DPR = Math.min(window.devicePixelRatio || 1, 3);
+    // 2x is sharp on every phone; 3x canvases cost more than twice the work
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
     W = window.innerWidth; H = window.innerHeight;
     cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
     cv.style.width = W + 'px'; cv.style.height = H + 'px';
-    bgGrad = ctx.createRadialGradient(W / 2, H * 0.42, 0, W / 2, H * 0.42, Math.max(W, H) * 0.85);
-    bgGrad.addColorStop(0, C.bg1); bgGrad.addColorStop(1, C.bg0);
+    buildLayers();
     layoutBoard();
   }
   window.addEventListener('resize', resize);
@@ -400,7 +433,7 @@
   // tell the player as soon as the board can no longer be finished
   function checkDead(st) {
     if (G.st !== st || st.status !== 'play') return;
-    const sol = E.solve(G.lv, st, { maxStates: 60000 });
+    const sol = E.solve(G.lv, st, { maxStates: 60000, budgetMs: 35 });
     if (sol !== null) return;
     G.dead = true;
     const stuck = !E.options(G.lv, st).length;
@@ -809,6 +842,16 @@
 
   // the light, in any of its shapes
   function drawLightShape(shape, x, y, r, col, core) {
+    if (GL) {
+      const g = GL; GL = null;
+      circle(x, y, r + g.b * 0.7, g.c, null, 0, 0.1);
+      circle(x, y, r + g.b * 0.3, g.c, null, 0, 0.2);
+      GL = g;
+    }
+    const keep = GL; GL = null;
+    try { drawShapeBody(shape, x, y, r, col, core); } finally { GL = keep; }
+  }
+  function drawShapeBody(shape, x, y, r, col, core) {
     ctx.fillStyle = col; ctx.strokeStyle = col;
     const poly = (n, rad, rot) => { ctx.beginPath(); for (let k = 0; k < n; k++) { const a = rot + k * Math.PI * 2 / n; ctx.lineTo(x + Math.cos(a) * rad, y + Math.sin(a) * rad); } ctx.closePath(); };
     if (shape === 'orb') { circle(x, y, r * 0.9, col); circle(x, y, r * 0.38, core); return; }
@@ -880,43 +923,67 @@
   }
 
   // --------------------------------------------------------------- render
+  // Glow is faked with two soft, wider passes under the shape. Canvas
+  // shadowBlur looks the same but is very slow in Android's WebView.
+  let GL = null;
+  function glow(color, blur) { GL = blur > 0 ? { c: color, b: blur } : null; }
+  function noGlow() { GL = null; }
   function line(x0, y0, x1, y1, color, width, alpha) {
-    ctx.globalAlpha = alpha === undefined ? 1 : alpha;
+    const a = alpha === undefined ? 1 : alpha;
+    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1);
+    if (GL) {
+      ctx.strokeStyle = GL.c;
+      ctx.globalAlpha = a * 0.14; ctx.lineWidth = width + GL.b; ctx.stroke();
+      ctx.globalAlpha = a * 0.26; ctx.lineWidth = width + GL.b * 0.45; ctx.stroke();
+    }
+    ctx.globalAlpha = a;
     ctx.strokeStyle = color; ctx.lineWidth = width;
-    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+    ctx.stroke();
     ctx.globalAlpha = 1;
   }
   function circle(x, y, r, fill, stroke, width, alpha) {
-    ctx.globalAlpha = alpha === undefined ? 1 : alpha;
-    ctx.beginPath(); ctx.arc(x, y, Math.max(0, r), 0, Math.PI * 2);
+    const a = alpha === undefined ? 1 : alpha;
+    r = Math.max(0, r);
+    if (GL && fill) {
+      ctx.fillStyle = GL.c;
+      ctx.globalAlpha = a * 0.12; ctx.beginPath(); ctx.arc(x, y, r + GL.b * 0.55, 0, Math.PI * 2); ctx.fill();
+      ctx.globalAlpha = a * 0.22; ctx.beginPath(); ctx.arc(x, y, r + GL.b * 0.25, 0, Math.PI * 2); ctx.fill();
+    } else if (GL && stroke) {
+      ctx.strokeStyle = GL.c;
+      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.globalAlpha = a * 0.14; ctx.lineWidth = (width || 2) + GL.b; ctx.stroke();
+      ctx.globalAlpha = a * 0.26; ctx.lineWidth = (width || 2) + GL.b * 0.45; ctx.stroke();
+    }
+    ctx.globalAlpha = a;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
     if (fill) { ctx.fillStyle = fill; ctx.fill(); }
     if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = width || 2; ctx.stroke(); }
     ctx.globalAlpha = 1;
   }
-  function diamond(x, y, r, fill, stroke, width) {
+  function diamondPath(x, y, r) {
     ctx.beginPath(); ctx.moveTo(x, y - r); ctx.lineTo(x + r, y); ctx.lineTo(x, y + r); ctx.lineTo(x - r, y); ctx.closePath();
+  }
+  function diamond(x, y, r, fill, stroke, width) {
+    const a = ctx.globalAlpha;
+    if (GL) {
+      ctx.fillStyle = GL.c;
+      ctx.globalAlpha = a * 0.12; diamondPath(x, y, r + GL.b * 0.6); ctx.fill();
+      ctx.globalAlpha = a * 0.22; diamondPath(x, y, r + GL.b * 0.28); ctx.fill();
+      ctx.globalAlpha = a;
+    }
+    diamondPath(x, y, r);
     if (fill) { ctx.fillStyle = fill; ctx.fill(); }
     if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = width || 2; ctx.stroke(); }
   }
-  function glow(color, blur) { ctx.shadowColor = color; ctx.shadowBlur = blur; }
-  function noGlow() { ctx.shadowBlur = 0; }
 
+  let shownAngle = NaN;
   function drawBackground(t) {
-    ctx.fillStyle = bgGrad; ctx.fillRect(0, 0, W, H);
-    for (const s of stars) {
-      const a = 0.18 + 0.22 * Math.sin(t / 1400 + s.p);
-      circle(s.x * W, s.y * H, s.r, C.star || '#9fb4ff', null, 0, Math.max(0, a));
-    }
     const target = (screen === 'game' && G.st) ? G.st.t * (Math.PI * 2 / 60) : t / 9000;
     clockAngle += (target - clockAngle) * 0.08;
-    const R = Math.min(W, H) * 0.46, cx = W / 2, cy = H * 0.47;
-    ctx.save(); ctx.translate(cx, cy); ctx.rotate(clockAngle);
-    circle(0, 0, R, null, '#7f95ff', 1, 0.05);
-    for (let k = 0; k < 60; k++) {
-      const a = k / 60 * Math.PI * 2, l = k % 5 === 0 ? 14 : 6;
-      line(Math.cos(a) * R, Math.sin(a) * R, Math.cos(a) * (R - l), Math.sin(a) * (R - l), '#7f95ff', k % 5 === 0 ? 1.4 : 1, 0.07);
+    if (Math.abs(clockAngle - shownAngle) > 0.0005 || isNaN(shownAngle)) {
+      shownAngle = clockAngle;
+      clockEl.style.transform = `translate(-50%, -50%) rotate(${clockAngle.toFixed(4)}rad)`;
     }
-    ctx.restore();
   }
 
   function drawTitleDeco(t) {
@@ -1277,14 +1344,32 @@
     }
   }
 
+  let lastDraw = 0, cleared = false;
+  function busy(t) {
+    if (screen !== 'game' || !G.lv) return false;
+    return (G.anim && t < G.anim.end + 80) || G.queue.length || G.fx.length || G.particles.length ||
+      G.trail.length || t < G.introAt + 1500 || t < G.shakeUntil || t < G.flashUntil || (G.st && G.st.status === 'won');
+  }
   function frame() {
+    requestAnimationFrame(frame);
     const t = now();
+    // idle boards only pulse gently, 30 fps is plenty and saves battery
+    if (!busy(t) && t - lastDraw < 30) return;
+    lastDraw = t;
     applyLook(t);
-    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
     drawBackground(t);
+    const draws = screen === 'title' || (screen === 'game' && G.lv);
+    if (!draws) {
+      // menus: nothing on the game canvas, so don't touch it at all
+      if (!cleared) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, cv.width, cv.height); cleared = true; }
+      return;
+    }
+    cleared = false;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, cv.width, cv.height);
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
     if (screen === 'title') drawTitleDeco(t);
     if (screen === 'game' && G.lv) drawBoard(t);
-    requestAnimationFrame(frame);
   }
 
   // ------------------------------------------------------------- host API
